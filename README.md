@@ -1,98 +1,101 @@
 # pheap
 
-`pheap.hpp` - single-header, cross-platform library for safe heap management on microcontrollers and small systems.
+\`pheap.hpp\` is a single-header C++ library for managing a fixed-size heap through handles. It is designed for small systems where predictable capacity and explicit memory accounting are useful.
 
-It implements a **lightweight heap** using handles and regions inside a single memory array, with optional defragmentation.
-
----
+The heap stores a region table and all allocated regions inside one contiguous allocation. Handles remain stable when regions move during defragmentation.
 
 ## Features
 
-* Safe memory allocation using **handles** instead of raw pointers.
-* Tracks memory in a **regions table**.
-* Supports **defragmentation** to reduce memory fragmentation.
-* Lightweight, portable, works on **AVR, Arduino, and small embedded platforms**.
+- Handle-based access to allocated regions.
+- A fixed maximum heap size.
+- Automatic growth of the region table when another handle slot is needed.
+- Optional defragmentation during allocation.
+- Explicit allocation, reallocation, and usage statistics.
+- No third-party dependencies.
 
----
+## Requirements
+
+- C++11 or newer.
+- A platform providing the standard C allocation functions (\`malloc\`, \`free\`, \`memmove\`, and \`memcpy\`).
+
+The heap's backing storage is obtained with \`malloc\`. This library therefore does not provide a caller-supplied static buffer or guarantee that the platform's general-purpose allocator is suitable for every embedded target.
 
 ## Installation
 
-Simply include the header in your project:
+Copy \`src/pheap.hpp\` into your project and include it:
 
-```cpp
+\`\`\`cpp
 #include "pheap.hpp"
-```
+\`\`\`
 
-No additional dependencies.
+## Usage
 
----
-
-## Usage Example
-
-```cpp
-#include <Arduino.h>
+\`\`\`cpp
+#include <stdint.h>
 #include "pheap.hpp"
 
-using namespace pheap;
-
-Heap v(1024, 10); // 1 KB heap, 10 initial regions
-
-void setup() {
-    Serial.begin(115200);
-
-    // Allocate a block of 100 bytes
-    vhandle_t h1 = v.malloc(100);
-    if (h1 != nullhandle) {
-        Serial.println("Allocated 100 bytes");
+int main() {
+    pheap::Heap heap(1024, 10);
+    if (!heap.valid()) {
+        return 1;
     }
 
-    // Use the pointer
-    uint8_t* ptr = v.ptr(h1);
-    for (int i = 0; i < 100; i++) ptr[i] = i;
+    const pheap::vhandle_t handle = heap.malloc(100);
+    if (handle == pheap::nullhandle) {
+        return 1;
+    }
 
-    // Allocate another block
-    vhandle_t h2 = v.malloc(50);
+    uint8_t* data = heap.ptr(handle);
+    for (uintptr_t i = 0; i < heap.size(handle); ++i) {
+        data[i] = static_cast<uint8_t>(i);
+    }
 
-    Serial.print("Allocated 50 bytes, total used: ");
-    Serial.println(v.heapused());
+    heap.defrag();
+    data = heap.ptr(handle); // Resolve the pointer again after defragmentation.
 
-    // Free the first block
-    v.free(h1);
-    Serial.println("Freed first block");
-
-    Serial.print("Free memory: ");
-    Serial.println(v.heapfree());
-
-    // Optional: defragment the heap
-    v.defrag();
-    Serial.println("Heap defragmented");
-
-    Serial.print("Free memory: ");
-    Serial.println(v.heapfree());
+    heap.free(handle);
+    return 0;
 }
+\`\`\`
 
-void loop() {
-    // put your main code here
-}
-```
+## API
 
----
+| Function | Description |
+| --- | --- |
+| \`Heap(size, initialRegions)\` | Creates a heap. The initial region count includes reserved handle zero. |
+| \`valid()\` | Reports whether heap storage was allocated successfully. |
+| \`malloc(size, doDefrag)\` | Allocates a region and returns its handle. |
+| \`realloc(handle, size)\` | Resizes a region. A failed resize leaves the original region intact. |
+| \`free(handle)\` | Releases a region. |
+| \`ptr(handle)\` | Returns the current pointer to a live region. |
+| \`size(handle)\` | Returns the size of a live region. |
+| \`defrag()\` | Compacts regions without changing their handles. |
+| \`table_capacity()\` | Returns the number of handle slots, including handle zero. |
+| \`regions_count()\` | Returns the number of live regions. |
+| \`tablesize()\` | Returns the region table size in bytes. |
+| \`heapsize()\` | Returns the total heap size in bytes. |
+| \`heapused()\` | Returns bytes occupied by live regions. |
+| \`heapfree()\` | Returns contiguous free bytes at the end of the heap. |
+| \`heapnonused()\` | Returns all free data bytes, including holes. |
 
-## API Overview
+## Important behavior
 
-| Function                      | Description                                 |
-| ----------------------------- | ------------------------------------------- |
-| `v.malloc(size)`              | Allocate memory, returns handle.            |
-| `v.realloc(handle, new_size)` | Resize a block, returns new handle.         |
-| `v.free(handle)`              | Free a block.                               |
-| `v.ptr(handle)`               | Get pointer to allocated block.             |
-| `v.defrag()`                  | Compact all blocks to reduce fragmentation. |
-| `v.heapfree()`                | Returns bytes free at the end of the heap.  |
-| `v.heapnonused()`             | Returns total free bytes including holes.   |
-| `v.tablesize()`               | Returns size of the regions table.          |
+- Handle zero is reserved and is never returned by allocation.
+- A freed handle slot may be reused. Do not retain handles after freeing their regions.
+- A pointer returned by \`ptr()\` may become invalid after \`defrag()\` or a successful \`realloc()\` that moves the region. Resolve it again with \`ptr(handle)\`.
+- Defragmentation preserves handles, but moves region contents.
+- The class is not thread-safe. Synchronize access when sharing a heap between threads or interrupt contexts.
+- Copying a \`Heap\` is disabled. Moving a \`Heap\` transfers ownership of its storage.
+- The heap has a fixed total capacity. The region table consumes part of that capacity and grows by one entry when no free handle slot remains.
 
----
+## Build and tests
+
+\`\`\`sh
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+\`\`\`
 
 ## License
 
-This project is licensed under the **MIT License** - see [LICENSE](LICENSE) for details.
+MIT. See [LICENSE](LICENSE).
