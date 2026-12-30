@@ -117,7 +117,7 @@ static void test_move_ownership() {
 }
 
 static void test_no_defrag_allocation() {
-    Heap heap(256, 4);
+    Heap heap(160, 4);
     const auto first = heap.malloc(32);
     const auto second = heap.malloc(32);
     assert(first != nullhandle && second != nullhandle);
